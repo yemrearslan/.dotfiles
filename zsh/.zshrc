@@ -81,6 +81,11 @@ _fd=${commands[fd]:-${commands[fdfind]:-}}        # Debian calls them fdfind and
 _bat=${commands[bat]:-${commands[batcat]:-}}
 if (( $+commands[fzf] )); then
     source <(fzf --zsh 2>/dev/null)
+    if (( ! $+widgets[fzf-history-widget] )); then      # fzf older than 0.48: the key bindings the package ships
+        for _f in /usr/share/doc/fzf/examples/key-bindings.zsh /usr/share/fzf/key-bindings.zsh; do
+            [[ -r $_f ]] && { source $_f; break }
+        done
+    fi
     export FZF_DEFAULT_OPTS="--height 60% --layout reverse --border rounded --info inline"
     if [[ -n $_fd ]]; then
         export FZF_DEFAULT_COMMAND="$_fd --type f --hidden --follow --exclude .git"
