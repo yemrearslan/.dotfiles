@@ -38,6 +38,9 @@ command diff --color /dev/null /dev/null &>/dev/null && alias diff='diff --color
 autoload -Uz compinit
 if [[ -n $ZDOTDIR/.zcompdump(#qN.mh+24) || ! -e $ZDOTDIR/.zcompdump ]]; then compinit; else compinit -C; fi
 
+# names that are functions below: an alias of the same name (an older shell, sourced again) would break the file
+unalias bul ara al s up dots check-port kill-port burn clone restore cycle claude 2>/dev/null
+
 function zsh_add_file() {       # zsh_add_file <file>: sourced if it is there
     [ -f "$1" ] && source "$1"
 }
