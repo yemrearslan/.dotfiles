@@ -1,0 +1,19 @@
+ssh/known_hosts*
+.venv
+**/.code/
+**/.vscode/
+**/__pycache__/ 
+zsh/plugins/zsh-autopair  
+zsh/plugins/zsh-autosuggestions  
+zsh/plugins/zsh-syntax-highlighting
+zsh/oh-my-zsh
+zsh/.zcompdump*
+zsh/.dir_colors.old
+zsh/.zsh_sessions
+zsh/.zsh_history
+helix/runtime
+
+# emrix: private automations stay on the device
+emrix/services/sos-guard/
+emrix/services/sos-wipe/
+nvim/

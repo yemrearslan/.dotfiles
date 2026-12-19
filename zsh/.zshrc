@@ -1,0 +1,283 @@
+# Public: nothing secret here. Secrets and private bits live in ~/.keys/preferences.zsh,
+# machine-only bits in ~/.shell.zsh. Both are optional.
+
+# ---------------------------------------------------------------- environment
+export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
+export EDITOR=hx
+export BROWSER="brave"
+export COLORTERM=truecolor
+export TERM="xterm-kitty"
+
+# ---------------------------------------------------------------- history
+HISTFILE=~/.cache/zshhistory
+HISTSIZE=100000
+SAVEHIST=100000
+setopt extended_history     # when each command ran
+setopt hist_ignore_dups     # not the same command twice in a row
+setopt hist_ignore_space    # a command starting with a space is not saved (for the ones with a password in them)
+
+# ---------------------------------------------------------------- shell
+setopt autocd beep extendedglob multios
+zstyle ':completion:*' matcher-list '' 'm:{a-zA-Z}={A-Za-z}' 'r:|=*' 'l:|=* r:|=*'
+
+# colors: BSD ls, GNU ls / eza / completion lists, diff
+autoload -U colors && colors
+export LSCOLORS="Gxfxcxdxbxegedabagacad"
+if [[ "$OSTYPE" != darwin* ]]; then
+    [[ -z "$LS_COLORS" ]] && (( $+commands[dircolors] )) && eval "$(dircolors -b)"
+    zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+fi
+command diff --color /dev/null /dev/null &>/dev/null && alias diff='diff --color'
+
+# completion: the full (slow) check once a day, the cached dump otherwise
+[[ -d ~/.docker/completions ]] && fpath=(~/.docker/completions $fpath)
+autoload -Uz compinit
+if [[ -n $ZDOTDIR/.zcompdump(#qN.mh+24) || ! -e $ZDOTDIR/.zcompdump ]]; then compinit; else compinit -C; fi
+
+DOTFILES=$HOME/.dotfiles
+function zsh_add_file() {       # zsh_add_file <file>: sourced if it is there
+    [ -f "$1" ] && source "$1"
+}
+function zsh_add_plugin() {     # zsh_add_plugin <github user/repo>: cloned on first use, next to the zsh config
+    local name=${1:t} dir=$ZDOTDIR/plugins/${1:t}
+    if [ -d "$dir" ]; then
+        zsh_add_file "$dir/$name.plugin.zsh" || zsh_add_file "$dir/$name.zsh"
+    else
+        git clone "https://github.com/$1.git" "$dir"
+    fi
+}
+
+# ---------------------------------------------------------------- which system
+# distro: macos | emrix | termux | arch | ubuntu | "not found"  (the prompt and ~/.keys read it)
+if [[ "$OSTYPE" == darwin* ]]; then
+    distro="macos"
+elif [[ -x /usr/local/bin/emrix && -e /etc/arch-release ]]; then   # emrix (Android): Arch underneath
+    distro="emrix"
+elif [[ "$HOME" == *com.termux* ]]; then
+    distro="termux"
+else
+    case "$(cat /etc/*elease 2>/dev/null)" in
+        *Manjaro*|*EndeavourOS*|*Arch*) distro="arch" ;;
+        *Ubuntu*|*Debian*)              distro="ubuntu" ;;   # apt systems
+        *)                              distro="not found" ;;
+    esac
+fi
+
+[[ "$distro" == "macos" ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# ---------------------------------------------------------------- prompt and plugins
+zsh_add_file "$DOTFILES/zsh/plugins/prompt.zsh"
+zsh_add_file "$DOTFILES/zsh/plugins/claude-accounts.zsh"
+zsh_add_plugin "zsh-users/zsh-autosuggestions"
+zsh_add_plugin "zsh-users/zsh-syntax-highlighting"
+zsh_add_plugin "hlissner/zsh-autopair"
+
+# ---------------------------------------------------------------- git
+function git-lazy() {
+    git add .
+    git commit -a -m "$1"
+    git push -u origin $(git rev-parse --abbrev-ref HEAD)
+}
+function git-fixssh() {
+    eval $(ssh-agent -s)
+    ssh-add $DEFAULT_SSH_KEY
+}
+
+# ---------------------------------------------------------------- everyday
+alias vi="$EDITOR"
+alias vim="$EDITOR"
+alias sudo='sudo '
+alias sshconfig="$EDITOR ~/.ssh/config"
+alias zshrc="$EDITOR ~/.config/zsh/.zshrc"
+alias sourcezsh="source ~/.config/zsh/.zshrc"
+alias top="btop"
+alias mv='mv -iv'
+alias cp='cp -iv'
+alias ln='ln -iv'
+
+if (( ${+aliases[l]} )); then unalias l; fi
+if (( ${+aliases[ls]} )); then unalias ls; fi
+if (( ${+aliases[ll]} )); then unalias ll; fi
+function l(){ eza --icons "$@" }
+function ls(){ eza --icons "$@" }
+function ll(){ eza -lahg --icons "$@" }
+
+alias md='mkdir -p'
+alias rd='rm -r'
+alias mkdir='mkdir -p'
+alias grep="grep --color='auto'"
+alias wget="wget --hsts-file ~/.config/wget/wget-hsts"
+alias s="kitty +kitten ssh"
+alias icat="kitty +kitten icat"
+alias bul="find . -name"
+alias ara="find . -name"
+alias syze="du -hs *"
+alias rsync="rsync -avAXEWSlHh --no-compress --info=progress2 --inplace"
+alias filetypes="for file in ./*(.); do file $file; done"
+
+# docker / podman
+alias dc="docker compose"
+alias pc="podman compose"
+alias de="docker exec -it"
+alias pe="podman exec -it"
+
+# network
+alias publicip="curlie ipinfo.io --pretty"
+alias pi="curl -L https://ipgrab.io"
+alias map="telnet mapscii.me"
+alias weather="curl wttr.in/yenişehir+mersin"
+alias serve="python3 -m http.server 9000"
+check-port(){ss -plant | grep :$1}      # which pid uses that port
+kill-port(){kill -9 $(lsof -t -i tcp:$1)}
+tünelle(){ssh -L $1:127.0.0.1:$1 -N -f $2}   # tünelle <port> <host>
+
+# media
+alias mp3="yt-dlp -f bestaudio -x --audio-format mp3 "
+alias matrix="neo-matrix"
+function srt-offset(){
+  mv $2 $2.bak
+  ffmpeg -itsoffset $1 -i $2.bak -c copy $2
+}
+
+# disks
+burn(){sudo dd if=$1 of=$2 oflag=direct status=progress}
+clone(){sudo dd if=$1 status=progress | gzip -c > $2.img.gz}
+restore(){sudo umount $2s1; gunzip -cd $1 | sudo dd of=$2 iflag=fullblock status=progress}
+
+alias kitty-update="curl -L https://sw.kovidgoyal.net/kitty/installer.sh | sh /dev/stdin"
+
+# ---------------------------------------------------------------- per system
+if [[ "$distro" == "macos" ]]; then
+    export PAGER="moor"
+    # packages: brew; on the Mac mini the homelab update follows (see ~/homelab/mac/update.sh)
+    _up() {
+      brew update && brew upgrade || return
+      if [[ "$(scutil --get LocalHostName 2>/dev/null)" == macmini* && -x ~/homelab/mac/update.sh ]]; then
+        ~/homelab/mac/update.sh "$@"
+      fi
+    }
+    cycle(){system_profiler SPPowerDataType | grep -A3 -B7 "Condition" | grep "Cycle Count" | awk '{ sub(/^[ \t]+/, ""); print }'}
+elif [[ "$distro" == "arch" ]]; then
+    export PATH="/opt/cuda/bin:$PATH"
+    _up(){ paru -Syu "$@" }
+elif [[ "$distro" == "ubuntu" ]]; then
+    _up(){ sudo apt update && sudo apt upgrade "$@" }
+elif [[ "$distro" == "emrix" ]]; then
+    # packages (Arch Linux ARM; sudo works with and without root)
+    if (( $+commands[paru] )); then             # paru (emrix linux aur): the same commands, repos + AUR
+      _up(){ paru -Syu "$@" }
+      alias pacin="paru -S --needed"            # install (prefer -bin packages from the AUR: no compiling)
+      alias pacrm="paru -Rns"                   # remove with unused dependencies
+      alias pacs="paru -Ss"                     # search repos and AUR
+      alias pacinfo="paru -Si"
+      alias aurs="paru -Ss --aur"               # search the AUR only
+    else
+      _up(){ sudo pacman -Syu "$@" }
+      alias pacin="sudo pacman -S --needed"     # install
+      alias pacrm="sudo pacman -Rns"            # remove with unused dependencies
+      alias pacs="pacman -Ss"                   # search
+      alias pacinfo="pacman -Si"
+    fi
+    alias pacls="pacman -Qe"                    # what I installed
+    alias pacown="pacman -Qo"                   # which package owns a file
+    pacclean(){ sudo pacman -Sc --noconfirm; local o=($(pacman -Qdtq)); (( ${#o} )) && sudo pacman -Rns $o }
+    # the device
+    alias play="emrix play"
+    alias ytd="emrix yt"
+    alias o="emrix open"
+    alias share="emrix share"
+    alias clip="emrix clipboard set"
+    alias paste="emrix clipboard get"
+    alias wl="emrix wake-lock"
+    alias wu="emrix wake-unlock"
+    alias termux-wake-lock="emrix wake-lock"
+    alias termux-wake-unlock="emrix wake-unlock"
+    alias ash="emrix shell"                     # the device's own adb shell
+    alias services="emrix service list"
+    alias fastfetch="emrix fetch"
+    alias speedtest="clear && speedtest-go"
+    send-sms(){
+      local number=$(emrix contacts | jq -r --arg n "$1" '.[] | select(.name == $n) | .number' | head -1)
+      [[ -n "$number" ]] && emrix sms send -n "$number" "$2" || echo "no contact named $1"
+    }
+    emrix-backup(){ tar -C "$HOME" -zcf ~/storage/emrix-home-$(date +%F).tar.gz --exclude=.cache --exclude=storage . && ls -lh ~/storage/emrix-home-$(date +%F).tar.gz }
+elif [[ "$distro" == "termux" ]]; then
+    export TERM=xterm-256color
+    export RISH_APPLICATION_ID="com.termux"
+    _up(){ pkg upgrade "$@" }
+    alias termux-backup="cd /data/data/com.termux/files && tar -zcvf /sdcard/termux-backup.tar.gz home usr"
+    alias termux-restore="cd /data/data/com.termux/files && tar -zxf /sdcard/termux-backup.tar.gz --recursive-unlink --preserve-permissions"
+    alias speedtest="clear && speedtest-go"
+    alias fastfetch="fastfetch --logo-position top --logo android_small --logo-padding 1"
+else
+    echo "unknown distro"
+fi
+
+# ---------------------------------------------------------------- dotfiles and keys in sync
+# dots            what is not pushed yet, in both repos
+# dots sync       pull both; ~/.keys (private) is committed and pushed by itself,
+#                 ~/.dotfiles (public) only says what is waiting
+# dots diff       the waiting changes of ~/.dotfiles
+# dots push [msg] commit and push ~/.dotfiles
+# `up` runs `dots sync` first, so this happens without thinking about it.
+dots() {
+    local d=$HOME/.dotfiles k=$HOME/.keys
+    local -x GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5"
+    local -a g=(git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8)
+    case ${1:-status} in
+    sync)
+        _dots_pull $d dotfiles
+        if [[ -d $k/.git ]]; then
+            _dots_pull $k keys
+            _dots_bookmarks
+            if [[ -n "$($g -C $k status --porcelain)" ]]; then
+                $g -C $k add -A && $g -C $k commit -q -m "backup: ${HOST%%.*} $(date +%F)" \
+                    && $g -C $k push -q 2>/dev/null && print "keys: backed up" || print "keys: committed here, push failed"
+            elif [[ -n "$($g -C $k log --oneline '@{u}..' 2>/dev/null)" ]]; then
+                $g -C $k push -q 2>/dev/null && print "keys: pushed" || print "keys: push failed"
+            fi
+        fi
+        dots status ;;
+    status)
+        local n=$($g -C $d status --porcelain | wc -l | tr -d ' ') a=$($g -C $d log --oneline '@{u}..' 2>/dev/null | wc -l | tr -d ' ')
+        (( n + a )) && print "dotfiles: $n changed file(s), $a commit(s) not pushed  ->  dots diff, dots push"
+        return 0 ;;
+    diff) $g -C $d status --short && $g -C $d diff ;;
+    push)
+        $g -C $d add -A
+        [[ -z "$($g -C $d status --porcelain)" ]] || $g -C $d commit -q -m "${2:-update from ${HOST%%.*}}"
+        $g -C $d push && print "dotfiles: pushed" ;;
+    *) print "dots [sync|diff|push \"message\"]" ;;
+    esac
+}
+_dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new
+    local before=$($g -C $1 rev-parse HEAD 2>/dev/null)
+    if ! $g -C $1 fetch -q 2>/dev/null; then print "$2: offline, skipped"; return; fi
+    if [[ -z "$($g -C $1 merge-base HEAD '@{u}' 2>/dev/null)" ]]; then
+        # the history was started over upstream: take it, keep what was changed here
+        $g -C $1 stash -q 2>/dev/null; $g -C $1 reset -q --hard '@{u}'; $g -C $1 stash pop -q 2>/dev/null
+    else
+        $g -C $1 pull -q --rebase --autostash 2>/dev/null || { print "$2: could not pull (see: git -C $1 status)"; return; }
+    fi
+    [[ $before == "$($g -C $1 rev-parse HEAD)" ]] || print "$2: updated (new terminals pick it up)"
+}
+_dots_bookmarks() { # the Brave bookmarks of this Mac, into the private repo
+    local src="$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks"
+    [[ -f $src && -d $k/backup ]] || return
+    local out=$k/backup/bookmarks-${HOST%%.*}.json
+    if (( $+commands[jq] )); then       # without the fields that change on every click
+        jq 'del(.checksum) | walk(if type == "object" then del(.date_last_used) else . end)' "$src" > $out.new 2>/dev/null \
+            && mv $out.new $out || rm -f $out.new
+    else
+        cmp -s "$src" $out || cp "$src" $out
+    fi
+}
+up() { dots sync; (( $+functions[_up] )) && _up "$@" }
+
+# ---------------------------------------------------------------- private and local
+zsh_add_file "$HOME/.keys/preferences.zsh"
+zsh_add_file "$HOME/.shell.zsh"
+
+# on the phone (emrix) its own fetch, elsewhere fastfetch
+if [ -d /system/bin ] && command -v emrix >/dev/null; then emrix fetch; else fastfetch; fi

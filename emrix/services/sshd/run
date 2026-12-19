@@ -1,0 +1,15 @@
+#!/bin/sh
+# OpenSSH in Arch, as the app's own user (like Termux's sshd): works with and
+# without root. Port 2222 (Termux used 8022); only this user can log in.
+# Host keys are per device, outside the dotfiles: ~/.local/state/emrix/ssh.
+# Each login runs as an emrix session (with root: the app's SELinux level, so
+# files made over ssh stay readable by the app; without root: the shell, here).
+K="$HOME/.local/state/emrix/ssh"
+mkdir -p "$K" && chmod 700 "$K"
+for t in ed25519 ecdsa rsa; do
+  [ -f "$K/ssh_host_${t}_key" ] || ssh-keygen -q -t "$t" -N '' -f "$K/ssh_host_${t}_key"
+done
+exec /usr/bin/sshd -D -e -p 2222 -f /etc/ssh/sshd_config \
+  -o UsePAM=no -o PidFile=none \
+  -o HostKey="$K/ssh_host_ed25519_key" -o HostKey="$K/ssh_host_ecdsa_key" -o HostKey="$K/ssh_host_rsa_key" \
+  -o 'ForceCommand if [ -z "$SSH_ORIGINAL_COMMAND" ]; then exec emrix enter; else exec emrix enter -- "$SHELL" -c "$SSH_ORIGINAL_COMMAND"; fi'

@@ -1,0 +1,5 @@
+env=linux
+user=me
+restart=always
+# no wake lock: ssh answers whenever the phone is awake; hold one by hand for long jobs
+wakelock=false

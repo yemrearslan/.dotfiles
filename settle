@@ -1,0 +1,118 @@
+#!/bin/sh
+# Puts this repo in place. Safe to run again: it only fixes what is not right yet.
+#
+#   sh ~/.dotfiles/settle         links, git remotes
+#   sh ~/.dotfiles/settle keys    the same, then the private keys repo and ~/.ssh
+#
+# zsh and helix are linked file by file, so what those programs write next to their
+# config (completion dumps, history, plugins, grammars) never lands in this repo.
+set -u
+D="$HOME/.dotfiles"
+C="$HOME/.config"
+DOTFILES_HTTPS="https://github.com/yemrearslan/.dotfiles.git"
+DOTFILES_SSH="git@github.com:yemrearslan/.dotfiles.git"
+KEYS_SSH="git@gitlab.com:yemrearslan/keys.git"
+KEYS_HTTPS="https://gitlab.com/yemrearslan/keys.git"
+
+step() { printf '\033[1m-> %s\033[0m\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+
+# link <path in the repo> <place in $HOME>
+link() {
+    to="$D/$1"; at="$2"
+    [ -e "$to" ] || return 0
+    mkdir -p "$(dirname "$at")"
+    if [ -L "$at" ]; then
+        [ "$(readlink "$at")" = "$to" ] && return 0
+        rm "$at"                                  # a link from an older layout, or a relative one
+    elif [ -e "$at" ]; then
+        mv "$at" "$at.bak" && note "$at was there: kept as $at.bak"
+    fi
+    ln -s "$to" "$at" && note "linked $at"
+}
+
+# A directory that used to be one link into the repo becomes a real directory;
+# what the program had written into the repo moves along.
+unfold() {
+    name="$1"; shift
+    [ -L "$C/$name" ] || return 0
+    rm "$C/$name" && mkdir -p "$C/$name"
+    for f in "$@"; do
+        if [ -L "$D/$name/$f" ] && [ ! -e "$D/$name/$f" ]; then
+            rm "$D/$name/$f"                      # a dead link
+        elif [ -e "$D/$name/$f" ]; then
+            mkdir -p "$(dirname "$C/$name/$f")"
+            mv "$D/$name/$f" "$C/$name/$f"
+        fi
+    done
+    note "$C/$name is a directory of its own now"
+}
+
+step "links"
+mkdir -p "$C"
+unfold zsh .zcompdump .zsh_history .zsh_sessions plugins/zsh-autopair plugins/zsh-autosuggestions plugins/zsh-syntax-highlighting
+unfold helix runtime
+link zshenv               "$HOME/.zshenv"
+link zsh/.zshrc           "$C/zsh/.zshrc"
+link zsh/.zprofile        "$C/zsh/.zprofile"
+link helix/config.toml    "$C/helix/config.toml"
+link helix/languages.toml "$C/helix/languages.toml"
+link tmux                 "$C/tmux"
+[ -e "$C/kitty" ] && [ ! -L "$C/kitty" ] || link kitty "$C/kitty"    # a kitty directory of the machine's own stays
+if [ -d /system/bin ]; then                                           # Android: termux, emrix
+    link termux     "$HOME/.termux"
+    link termux/bin "$HOME/bin"
+    [ -x /usr/local/bin/emrix ] && link emrix "$C/emrix"
+fi
+# links left behind by configs that are no longer in the repo
+for l in "$C"/* "$HOME"/.tmux.conf; do
+    [ -L "$l" ] && [ ! -e "$l" ] || continue
+    case "$(readlink "$l")" in *.dotfiles/*) rm "$l" && note "removed dead link $l" ;; esac
+done
+
+step "git remotes"
+# read over https (works everywhere, no key needed), write over ssh (works where the key is)
+git -C "$D" remote set-url origin "$DOTFILES_HTTPS"
+git -C "$D" remote set-url --push origin "$DOTFILES_SSH"
+note "dotfiles: pull https, push ssh"
+
+[ "${1:-}" = keys ] || { step "done"; exit 0; }
+
+step "keys (private)"
+K="$HOME/.keys"
+if [ -d "$K/.git" ]; then
+    note "~/.keys is there"
+elif GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10" \
+     git clone -q "$KEYS_SSH" "$K" 2>/dev/null; then
+    note "cloned with the ssh key that is already here"
+else
+    # No key here yet: a GitLab access token (read_repository) opens the door once.
+    # It is asked for on the terminal, used for this one clone and stored nowhere.
+    printf '   GitLab token (Bitwarden: "keys repo token"): '
+    stty -echo </dev/tty 2>/dev/null; IFS= read -r KEYS_TOKEN </dev/tty; stty echo </dev/tty 2>/dev/null; echo
+    export KEYS_TOKEN
+    git -c credential.helper= \
+        -c credential.helper='!f() { echo username=oauth2; echo "password=$KEYS_TOKEN"; }; f' \
+        clone -q "$KEYS_HTTPS" "$K" || { note "could not clone: wrong or expired token?"; exit 1; }
+    unset KEYS_TOKEN
+    note "cloned with the token"
+fi
+git -C "$K" remote set-url origin "$KEYS_SSH"       # from here on the ssh key in it does the work
+
+# git does not keep permissions; ssh refuses keys that others can read
+chmod 700 "$K/ssh"
+for f in "$K"/ssh/* "$K"/ssh/other/*; do
+    [ -f "$f" ] || continue
+    case "$f" in *.pub|*/config|*.conf|*/authorized_keys|*/known_hosts*) chmod 644 "$f" ;; *) chmod 600 "$f" ;; esac
+done
+
+if [ -L "$HOME/.ssh" ]; then
+    :
+elif [ -d "$HOME/.ssh" ]; then
+    # known hosts of this machine come along; its own keys and authorized_keys stay in the backup
+    [ -f "$HOME/.ssh/known_hosts" ] && [ ! -f "$K/ssh/known_hosts" ] && cp "$HOME/.ssh/known_hosts" "$K/ssh/known_hosts"
+    mv "$HOME/.ssh" "$HOME/.ssh.bak"
+    note "~/.ssh was there: kept as ~/.ssh.bak (its authorized_keys is NOT in use any more; copy over what you need)"
+fi
+[ -L "$HOME/.ssh" ] || { ln -s "$K/ssh" "$HOME/.ssh" && note "linked ~/.ssh"; }
+step "done"
