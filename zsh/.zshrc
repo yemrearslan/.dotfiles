@@ -166,9 +166,14 @@ alias ln='ln -iv'
 if (( ${+aliases[l]} )); then unalias l; fi
 if (( ${+aliases[ls]} )); then unalias ls; fi
 if (( ${+aliases[ll]} )); then unalias ll; fi
-function l(){ eza --icons "$@" }
-function ls(){ eza --icons "$@" }
-function ll(){ eza -lahg --icons "$@" }
+if (( $+commands[eza] )); then
+    function l(){ eza --icons "$@" }
+    function ls(){ eza --icons "$@" }
+    function ll(){ eza -lahg --icons "$@" }
+else                            # a machine without eza still lists
+    function l(){ command ls --color=auto "$@" }
+    function ll(){ command ls -lah --color=auto "$@" }
+fi
 
 alias md='mkdir -p'
 alias rd='rm -r'
@@ -387,4 +392,4 @@ zsh_add_file "$HOME/.keys/preferences.zsh"
 zsh_add_file "$HOME/.shell.zsh"
 
 # on the phone (emrix) its own fetch, elsewhere fastfetch
-if [ -d /system/bin ] && command -v emrix >/dev/null; then emrix fetch; else fastfetch; fi
+if [ -d /system/bin ] && command -v emrix >/dev/null; then emrix fetch; elif (( $+commands[fastfetch] )); then fastfetch; fi
