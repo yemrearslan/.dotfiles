@@ -327,7 +327,11 @@ _dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new
         # the history was started over upstream: take it, keep what was changed here
         $g -C $1 stash -q 2>/dev/null; $g -C $1 reset -q --hard '@{u}'; $g -C $1 stash pop -q 2>/dev/null
     else
-        $g -C $1 pull -q --rebase --autostash 2>/dev/null || { print "$2: could not pull (see: git -C $1 status)"; return; }
+        $g -C $1 pull -q --rebase --autostash 2>/dev/null || { $g -C $1 rebase --abort 2>/dev/null; print "$2: could not pull (see: git -C $1 status)"; return; }
+    fi
+    if [[ -n "$($g -C $1 diff --name-only --diff-filter=U 2>/dev/null)" ]]; then
+        # what was changed here does not fit the new files: never leave conflict markers in files a shell reads
+        $g -C $1 reset -q --hard; print "$2: the changes made here clash with the update; they are kept in: git -C $1 stash list"
     fi
     [[ $before == "$($g -C $1 rev-parse HEAD)" ]] || print "$2: updated (new terminals pick it up)"
 }

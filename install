@@ -18,10 +18,15 @@ if [ -d "$D/.git" ]; then
         # a clone from before the history was started over: take the new one, keep local edits
         git -C "$D" stash -q 2>/dev/null
         git -C "$D" reset -q --hard origin/master
-        git -C "$D" stash pop -q 2>/dev/null
+        git -C "$D" stash pop -q 2>/dev/null || true
         git -C "$D" branch -q --set-upstream-to=origin/master 2>/dev/null
     else
-        git -C "$D" pull -q --rebase --autostash || echo "~/.dotfiles could not be updated: going on with what is there"
+        git -C "$D" pull -q --rebase --autostash || { git -C "$D" rebase --abort 2>/dev/null; echo "~/.dotfiles could not be updated: going on with what is there"; }
+    fi
+    if [ -n "$(git -C "$D" diff --name-only --diff-filter=U 2>/dev/null)" ]; then
+        # local edits that do not fit the new files: no conflict markers in files a shell reads
+        git -C "$D" reset -q --hard
+        echo "the changes made on this machine clash with the update; they are kept in: git -C ~/.dotfiles stash list"
     fi
 else
     git clone -q https://github.com/yemrearslan/.dotfiles.git "$D" || exit 1
