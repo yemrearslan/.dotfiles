@@ -24,7 +24,10 @@ link() {
     mkdir -p "$(dirname "$at")"
     if [ -L "$at" ]; then
         [ "$(readlink "$at")" = "$to" ] && return 0
-        rm "$at"                                  # a link from an older layout, or a relative one
+        # a relative link to the same place stays: emrix makes its own relative, because the app reads
+        # ~/.config/emrix from the Android side, where /home/NAME does not exist
+        [ "$at" -ef "$to" ] && return 0
+        rm "$at"                                  # a link from an older layout
     elif [ -e "$at" ]; then
         mv "$at" "$at.bak" && note "$at was there: kept as $at.bak"
     fi
