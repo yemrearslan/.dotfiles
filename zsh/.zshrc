@@ -7,6 +7,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$DOTFILES/bin:$PATH"
 export EDITOR=hx
+(( ! $+commands[hx] && $+commands[helix] )) && { export EDITOR=helix; alias hx=helix }    # Arch names it helix
 export BROWSER="brave"
 export COLORTERM=truecolor
 
