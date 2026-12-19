@@ -2,12 +2,13 @@
 # machine-only bits in ~/.shell.zsh. Both are optional.
 
 # ---------------------------------------------------------------- environment
+DOTFILES=$HOME/.dotfiles
 export PATH="$HOME/.cargo/bin:$PATH"
 export PATH="$HOME/.local/bin:$PATH"
+export PATH="$DOTFILES/bin:$PATH"
 export EDITOR=hx
 export BROWSER="brave"
 export COLORTERM=truecolor
-export TERM="xterm-kitty"
 
 # ---------------------------------------------------------------- history
 HISTFILE=~/.cache/zshhistory
@@ -16,6 +17,8 @@ SAVEHIST=100000
 setopt extended_history     # when each command ran
 setopt hist_ignore_dups     # not the same command twice in a row
 setopt hist_ignore_space    # a command starting with a space is not saved (for the ones with a password in them)
+setopt hist_reduce_blanks
+setopt inc_append_history   # written as it runs, not when the terminal closes
 
 # ---------------------------------------------------------------- shell
 setopt autocd beep extendedglob multios
@@ -35,7 +38,6 @@ command diff --color /dev/null /dev/null &>/dev/null && alias diff='diff --color
 autoload -Uz compinit
 if [[ -n $ZDOTDIR/.zcompdump(#qN.mh+24) || ! -e $ZDOTDIR/.zcompdump ]]; then compinit; else compinit -C; fi
 
-DOTFILES=$HOME/.dotfiles
 function zsh_add_file() {       # zsh_add_file <file>: sourced if it is there
     [ -f "$1" ] && source "$1"
 }
@@ -65,6 +67,68 @@ else
 fi
 
 [[ "$distro" == "macos" ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# ---------------------------------------------------------------- finding things
+# Ctrl-R   search the history            Ctrl-T   pick a file into the command line
+# bul [x]  pick a file by name, open it  ara [x]  search inside files, open the hit at its line
+# s        ssh, picks a host when none is given       al [x]  what was that alias again?
+# cd x     also jumps to a directory visited before (zoxide); cdi picks from the list
+# All of it is optional: without fzf / fd / rg / bat / zoxide the shell works as before.
+_fd=${commands[fd]:-${commands[fdfind]:-}}        # Debian calls them fdfind and batcat
+_bat=${commands[bat]:-${commands[batcat]:-}}
+if (( $+commands[fzf] )); then
+    source <(fzf --zsh 2>/dev/null)
+    export FZF_DEFAULT_OPTS="--height 60% --layout reverse --border rounded --info inline"
+    if [[ -n $_fd ]]; then
+        export FZF_DEFAULT_COMMAND="$_fd --type f --hidden --follow --exclude .git"
+        export FZF_CTRL_T_COMMAND="$_fd --hidden --follow --exclude .git"
+        export FZF_ALT_C_COMMAND="$_fd --type d --hidden --follow --exclude .git"
+    fi
+    [[ -n $_bat ]] && export FZF_CTRL_T_OPTS="--preview '$_bat --color=always --style=numbers --line-range=:200 {} 2>/dev/null'"
+
+    bul() {
+        local f
+        f=$(fzf --query "$*" --select-1 --exit-0 ${_bat:+--preview="$_bat --color=always --style=numbers --line-range=:200 {} 2>/dev/null"}) && $EDITOR "$f"
+    }
+    ara() {
+        (( $+commands[rg] )) || { print "ara needs ripgrep (rg)"; return 1 }
+        local rg="rg --line-number --no-heading --color=always --smart-case" hit
+        hit=$(fzf --ansi --disabled --query "$*" --delimiter : --prompt 'in files > ' \
+                  --bind "start:reload:test -n {q} && $rg -- {q} || true" \
+                  --bind "change:reload:sleep 0.1; test -n {q} && $rg -- {q} || true" \
+                  --preview-window 'right,55%,+{2}/2' \
+                  ${_bat:+--preview="$_bat --color=always --style=numbers --highlight-line {2} {1} 2>/dev/null"}) || return
+        $EDITOR "${${(s.:.)hit}[1]}:${${(s.:.)hit}[2]}"
+    }
+    al() {      # aliases and functions of these dotfiles; enter puts the name on the command line
+        local pick f
+        pick=$( { alias | sed $'s/=/\t/'
+                  for f in ${(ok)functions}; do
+                      [[ $f != _* && $functions_source[$f] == (*/.zshrc|*/.dotfiles/*|*/.keys/*|*/.shell.zsh) ]] && print -r -- "$f"$'\t'"(function)"
+                  done } | fzf --query "$*" --tabstop 22 ) || return
+        print -z -- "${pick%%$'\t'*} "
+    }
+else
+    alias bul="find . -name"
+    alias ara="grep -rn"
+fi
+
+_ssh_hosts() {
+    cat ~/.ssh/config ~/.ssh/other/*.conf(N) 2>/dev/null \
+        | awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?]/) print $i }' | sort -u
+}
+s() {
+    local -a cmd=(ssh); (( $+commands[kitty] )) && cmd=(kitty +kitten ssh)
+    if (( $# == 0 && $+commands[fzf] )); then
+        local h; h=$(_ssh_hosts | fzf --prompt 'ssh > ') || return
+        print -s -- "s $h"          # into the history, as if it was typed
+        set -- $h
+    fi
+    $cmd "$@"
+}
+compdef s=ssh
+
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh --cmd cd)"
 
 # ---------------------------------------------------------------- prompt and plugins
 zsh_add_file "$DOTFILES/zsh/plugins/prompt.zsh"
@@ -108,12 +172,10 @@ alias rd='rm -r'
 alias mkdir='mkdir -p'
 alias grep="grep --color='auto'"
 alias wget="wget --hsts-file ~/.config/wget/wget-hsts"
-alias s="kitty +kitten ssh"
 alias icat="kitty +kitten icat"
-alias bul="find . -name"
-alias ara="find . -name"
 alias syze="du -hs *"
-alias rsync="rsync -avAXEWSlHh --no-compress --info=progress2 --inplace"
+alias c="clear && l"
+alias rsync="rsync -avAXESlHh --no-compress --info=progress2"
 alias filetypes="for file in ./*(.); do file $file; done"
 
 # docker / podman
@@ -121,6 +183,7 @@ alias dc="docker compose"
 alias pc="podman compose"
 alias de="docker exec -it"
 alias pe="podman exec -it"
+alias dcr="docker compose down && docker compose up -d --build && docker compose logs -f"   # rebuild and watch
 
 # network
 alias publicip="curlie ipinfo.io --pretty"

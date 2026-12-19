@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""ai: ask how to do something in the terminal.
+
+    ai how do I extract a tar.gz file
+    ai bu klasördeki en büyük 10 dosyayı göster
+    ai --key        set or replace the API key
+
+It answers with the command and a short explanation, in the language of the question,
+and offers to run the command. It uses Google Gemini, which has a free tier:
+get a key at https://aistudio.google.com/apikey (a Google account is enough).
+The key is read from $GEMINI_API_KEY, or from ~/.config/ai/key (asked for on first use).
+Needs nothing but python3.
+"""
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+# the "lite" model answers in about a second; the bigger ones think for half a minute
+MODEL = os.environ.get("AI_MODEL", "gemini-flash-lite-latest")
+URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+KEY_FILE = Path.home() / ".config" / "ai" / "key"
+KEY_PAGE = "https://aistudio.google.com/apikey"
+
+TTY = sys.stdout.isatty()
+BOLD, CYAN, DIM, RESET = ("\033[1m", "\033[96m", "\033[2m", "\033[0m") if TTY else ("", "", "", "")
+
+
+def system_description():
+    name = platform.system()
+    if name == "Darwin":
+        name = f"macOS {platform.mac_ver()[0]}"
+    elif "com.termux" in os.environ.get("PREFIX", ""):
+        name = "Android (Termux; packages are installed with pkg, there is no sudo)"
+    else:
+        try:
+            for line in open("/etc/os-release"):
+                if line.startswith("PRETTY_NAME="):
+                    name = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return f"{name}, {platform.machine()}, shell {Path(os.environ.get('SHELL', 'sh')).name}"
+
+
+def ask_for_key():
+    print(f"ai needs a Gemini API key. It is free:\n  1. open {KEY_PAGE}\n  2. create a key and paste it here")
+    try:
+        import getpass
+        key = getpass.getpass("key (not shown): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("\nno key given")
+    if not key:
+        sys.exit("no key given")
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(key + "\n")
+    KEY_FILE.chmod(0o600)
+    print(f"saved to {KEY_FILE}")
+    return key
+
+
+def api_key():
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key and KEY_FILE.exists():
+        key = KEY_FILE.read_text().strip()
+    return key or ask_for_key()
+
+
+def ask(question, key):
+    instruction = (
+        "You help someone at a terminal, who may be new to it. "
+        f"Their system: {system_description()}. "
+        "The explanation must be in the language of the question (English question: English; Türkçe soru: Türkçe, "
+        "ç ğ ı ö ş ü harfleriyle; and so on for any other language). "
+        "command: the exact command line that does what they ask, ready to run on their system; "
+        "one line, several commands joined with && or |; empty if the question is not about doing something in a terminal. "
+        "explanation: no markdown, at most four short lines separated by newlines: what the command does, part by part, "
+        "and a warning if it deletes, overwrites or needs root. Use placeholders in CAPITALS for names you cannot know."
+    )
+    body = {
+        "systemInstruction": {"parts": [{"text": instruction}]},
+        "contents": [{"role": "user", "parts": [{"text": question + "\n\n(Explain in the language this question is written in.)"}]}],
+        "generationConfig": {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {"command": {"type": "STRING"}, "explanation": {"type": "STRING"}},
+                "required": ["command", "explanation"],
+            },
+        },
+    }
+    request = urllib.request.Request(
+        URL, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": key}
+    )
+    try:
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.load(response)
+        except (TimeoutError, urllib.error.HTTPError) as error:
+            if getattr(error, "code", 503) != 503:
+                raise
+            time.sleep(1)           # slow or overloaded now and then: once more
+            with urllib.request.urlopen(request, timeout=40) as response:
+                data = json.load(response)
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = json.load(error)["error"]["message"]
+        except Exception:
+            pass
+        if error.code in (400, 401, 403) and "key" in detail.lower():
+            sys.exit(f"the API key was not accepted. Set a new one with: ai --key\n{DIM}{detail}{RESET}")
+        if error.code == 503:
+            sys.exit("Gemini is overloaded right now; try again in a moment.")
+        if error.code == 429:
+            sys.exit("the free quota is used up for now (15 questions a minute); try again in a minute.")
+        sys.exit(f"Gemini answered with an error ({error.code}): {detail}")
+    except (urllib.error.URLError, TimeoutError) as error:
+        sys.exit(f"could not reach Gemini: {getattr(error, 'reason', error)}")
+    try:
+        return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+    except (KeyError, IndexError, ValueError):
+        sys.exit("Gemini gave no usable answer; try asking in other words.")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return
+    if args[0] == "--key":
+        ask_for_key()
+        return
+    answer = ask(" ".join(args), api_key())
+    command = answer.get("command", "").strip()
+    explanation = answer.get("explanation", "").strip()
+    if command:
+        print(f"\n  {BOLD}{CYAN}{command}{RESET}\n")
+    if explanation:
+        width = min(shutil.get_terminal_size().columns, 100)
+        for line in explanation.splitlines():
+            print(textwrap.fill(line, width) if line.strip() else "")
+    if command and sys.stdin.isatty() and TTY:
+        try:
+            reply = input(f"\n{DIM}run it? [y/N]{RESET} ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if reply in ("y", "yes", "e", "evet"):
+            sys.exit(subprocess.call(command, shell=True, executable=os.environ.get("SHELL") or None))
+
+
+if __name__ == "__main__":
+    main()
