@@ -295,15 +295,13 @@ dots() {
         if [[ -d $k/.git ]]; then
             _dots_pull $k keys
             _dots_bookmarks
+            _dots_bw
             if [[ -n "$($g -C $k status --porcelain)" ]]; then
                 $g -C $k add -A && $g -C $k commit -q -m "backup: ${HOST%%.*} $(date +%F)" \
                     && $g -C $k push -q 2>/dev/null && print "keys: backed up" || print "keys: committed here, push failed"
             elif [[ -n "$($g -C $k log --oneline '@{u}..' 2>/dev/null)" ]]; then
                 $g -C $k push -q 2>/dev/null && print "keys: pushed" || print "keys: push failed"
             fi
-            local t=$($g -C $k log -1 --format=%ct -- backup/bitwarden.json 2>/dev/null)
-            [[ -n $t ]] && (( (EPOCHSECONDS - t) / 86400 > 60 )) \
-                && print "keys: the Bitwarden export is $(( (EPOCHSECONDS - t) / 86400 )) days old (save a new one over ~/.keys/backup/bitwarden.json)"
         fi
         dots status ;;
     status)
@@ -315,7 +313,8 @@ dots() {
         $g -C $d add -A
         [[ -z "$($g -C $d status --porcelain)" ]] || $g -C $d commit -q -m "${2:-update from ${HOST%%.*}}"
         $g -C $d push && print "dotfiles: pushed" ;;
-    *) print "dots [sync|diff|push \"message\"]" ;;
+    bw) _dots_bw now && dots sync ;;
+    *) print "dots [sync|diff|push \"message\"|bw]" ;;
     esac
 }
 _dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new
@@ -328,6 +327,39 @@ _dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new
         $g -C $1 pull -q --rebase --autostash 2>/dev/null || { print "$2: could not pull (see: git -C $1 status)"; return; }
     fi
     [[ $before == "$($g -C $1 rev-parse HEAD)" ]] || print "$2: updated (new terminals pick it up)"
+}
+_dots_bw() {        # a password-protected Bitwarden export into the private repo, once a month (dots bw: now)
+    local out=$k/backup/bitwarden.json skip=${XDG_CACHE_HOME:-$HOME/.cache}/dots-bw-skip
+    [[ -d $k/backup && -z "$($g -C $k status --porcelain -- backup/bitwarden.json)" ]] || return 0
+    local t=$($g -C $k log -1 --format=%ct -- backup/bitwarden.json 2>/dev/null)
+    local days=$(( (EPOCHSECONDS - ${t:-0}) / 86400 ))
+    if [[ -z $1 ]]; then
+        (( days > 30 )) || return 0
+        if (( ! $+commands[bw] )) || [[ ! -t 0 ]]; then
+            (( days > 60 )) && print "keys: the Bitwarden export is $days days old (run 'up' on a machine that has bw)"
+            return 0
+        fi
+        [[ "$(<$skip)" == "$(date +%F)" ]] 2>/dev/null && return 0
+    fi
+    (( $+commands[bw] )) || { print "keys: bw is not installed here"; return 1 }
+    if [[ "$(bw status 2>/dev/null)" == *unauthenticated* ]]; then
+        print "keys: the Bitwarden export is $days days old; log in once on this machine (bw login)"
+        return 1
+    fi
+    local pw session
+    read -rs "pw?Bitwarden master password, for the monthly export (Enter: not today): "; print
+    if [[ -z $pw ]]; then mkdir -p ${skip:h} && date +%F > $skip; return 1; fi
+    session=$(BW_PW=$pw bw unlock --passwordenv BW_PW --raw 2>/dev/null)
+    [[ -n $session ]] || { print "keys: wrong password or no connection, no export"; return 1 }
+    BW_SESSION=$session bw sync >/dev/null 2>&1
+    # the export is encrypted with the master password itself, so the file opens without the server
+    BW_SESSION=$session bw export --format encrypted_json --password "$pw" --output $out.new >/dev/null 2>&1
+    bw lock >/dev/null 2>&1
+    if grep -q '"passwordProtected": *true' $out.new 2>/dev/null; then
+        mv $out.new $out && print "keys: new Bitwarden export"
+    else
+        rm -f $out.new; print "keys: the Bitwarden export failed, the old one is kept"; return 1
+    fi
 }
 _dots_bookmarks() { # the Brave bookmarks of this Mac, into the private repo
     local src="$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks"
