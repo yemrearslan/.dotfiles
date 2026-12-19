@@ -9,9 +9,10 @@
 #
 set -u
 D="$HOME/.dotfiles"
+U="${DOTFILES_URL:-https://github.com/yemrearslan/.dotfiles.git}"      # another source only for ./test
 command -v git >/dev/null || { echo "git is needed first (apt install git / pkg install git / pacman -S git / xcode-select --install)"; exit 1; }
 if [ -d "$D/.git" ]; then
-    git -C "$D" remote set-url origin https://github.com/yemrearslan/.dotfiles.git
+    git -C "$D" remote set-url origin "$U"
     if ! git -C "$D" fetch -q origin; then
         echo "~/.dotfiles could not be updated: going on with what is there"
     elif [ -z "$(git -C "$D" merge-base HEAD origin/master 2>/dev/null)" ]; then
@@ -29,7 +30,7 @@ if [ -d "$D/.git" ]; then
         echo "the changes made on this machine clash with the update; they are kept in: git -C ~/.dotfiles stash list"
     fi
 else
-    git clone -q https://github.com/yemrearslan/.dotfiles.git "$D" || exit 1
+    git clone -q "$U" "$D" || exit 1
 fi
 sh "$D/settle" "$@" || exit 1
 command -v zsh >/dev/null || echo "zsh is not installed yet: install it, then 'chsh -s \$(command -v zsh)'"

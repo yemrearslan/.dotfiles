@@ -120,6 +120,7 @@ if (( $+commands[fzf] )); then
 else
     alias bul="find . -name"
     alias ara="grep -rn"
+    al() { { alias; print -l -- ${(ok)functions:#_*} } | grep -i -- "${1:-.}" }      # without fzf: a plain list
 fi
 
 _dots_ssh_hosts() {
@@ -326,12 +327,16 @@ dots() {
         (( n + a )) && print "dotfiles: $n changed file(s), $a commit(s) not pushed  ->  dots diff, dots push"
         return 0 ;;
     diff) $g -C $d status --short && $g -C $d diff ;;
+    test) sh $d/test ;;
     push)
+        if [[ -z $DOTS_NOTEST && -f $d/test ]]; then
+            sh $d/test || { print "dotfiles: the test failed, nothing pushed  (DOTS_NOTEST=1 dots push: without the test)"; return 1 }
+        fi
         $g -C $d add -A
         [[ -z "$($g -C $d status --porcelain)" ]] || $g -C $d commit -q -m "${2:-update from ${HOST%%.*}}"
         $g -C $d push && print "dotfiles: pushed" ;;
     bw) _dots_bw now && dots sync ;;
-    *) print "dots [sync|diff|push \"message\"|bw]" ;;
+    *) print "dots [sync|diff|test|push \"message\"|bw]" ;;
     esac
 }
 _dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new

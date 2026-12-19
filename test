@@ -1,0 +1,205 @@
+#!/bin/sh
+# Checks before a push:   sh ~/.dotfiles/test      (dots push runs it, dots test too)
+#
+#   1. here: the syntax of every script, and no secret in a file that would be pushed
+#   2. in Debian containers, when docker is here: a fresh install with and without the optional tools,
+#      an old clone with a local edit that clashes, and a real terminal session:
+#      start without errors, the everyday commands, the zshrc sourced again, tab after ssh
+#
+# Every bug that reached a machine gets a line here.
+set -u
+D=$(cd "$(dirname "$0")" && pwd)
+fail=0
+ok()  { printf '  ok    %s\n' "$1"; }
+bad() { printf '  FAIL  %s\n' "$1"; fail=1; }
+
+# ============================================================== inside a container
+if [ "${1:-}" = inside ]; then
+    # what would be pushed (the working tree, without ignored files), as the "upstream" repo
+    mkdir -p /tmp/up && cd /src &&
+        git -c safe.directory='*' ls-files -co --exclude-standard -z | tar --null -T - -cf - 2>/dev/null | tar -xf - -C /tmp/up
+    cd /tmp/up && git init -q -b master . && git add -A &&
+        git -c user.name=t -c user.email=t@t commit -q -m snapshot || { bad "could not build the snapshot"; exit 1; }
+    export DOTFILES_URL=/tmp/up
+
+    # ---- an old clone (another history) with a local edit that clashes with the new zshenv
+    export HOME=/tmp/old; mkdir -p $HOME/.dotfiles && cd $HOME/.dotfiles
+    git init -q -b master . && echo 'export OLD=1' > zshenv && git add -A &&
+        git -c user.name=t -c user.email=t@t commit -q -m old && git remote add origin /nowhere
+    echo 'export LOCAL_EDIT=1' > zshenv
+    sh /tmp/up/install >/tmp/old.log 2>&1 || bad "old clone: install exits with an error (see below)"
+    if grep -q '<<<<<<<\|>>>>>>>' zshenv; then bad "old clone: conflict markers left in zshenv"; else ok "old clone: no conflict markers"; fi
+    [ "$(git rev-parse 'HEAD^{tree}')" = "$(git -C /tmp/up rev-parse 'HEAD^{tree}')" ] \
+        && ok "old clone: moved to the new history" || bad "old clone: not on the new history"
+    [ -n "$(git stash list)" ] && ok "old clone: the local edit is kept in the stash" || bad "old clone: the local edit is lost"
+    zsh -c 'true' 2>&1 | grep -q . && bad "old clone: zshenv does not load: $(zsh -c true 2>&1 | head -1)"
+    [ $fail = 0 ] || sed 's/^/        /' /tmp/old.log
+
+    # ---- a fresh machine
+    export HOME=/home/u; cd "$HOME"
+    sh /tmp/up/install >/tmp/new.log 2>&1 && ok "fresh: install" || { bad "fresh: install"; sed 's/^/        /' /tmp/new.log; }
+    sh "$HOME/.dotfiles/settle" 2>&1 | grep -q 'linked ' && bad "fresh: settle links again on a second run" || ok "fresh: settle twice changes nothing"
+    for f in .zshenv .config/zsh/.zshrc .config/helix/config.toml; do
+        [ -e "$HOME/$f" ] || bad "fresh: $f is missing or a dead link"
+    done
+    mkdir -p "$HOME/.config/zsh/plugins" && cp -r /opt/plugins/. "$HOME/.config/zsh/plugins/"     # no download during the test
+    mkdir -p "$HOME/.ssh/other" "$HOME/proje/derin/klasor"
+    printf 'Include ~/.ssh/other/*.conf\nHost bvt1\n  Hostname 10.9.9.1\nHost bvt2\n  Hostname 10.9.9.2\nHost baska\n  Hostname 10.9.9.3\n' > "$HOME/.ssh/config"
+    printf 'Host bvt3\n  Hostname 10.9.9.4\n' > "$HOME/.ssh/other/is.conf"
+
+    python3 - <<'PY' || fail=1
+import os, pty, re, select, struct, sys, time, fcntl, termios
+TOOLS = os.environ.get('TOOLS') == '1'
+fail = 0
+def ok(m):  print('  ok    ' + m)
+def bad(m, detail=''):
+    global fail; fail = 1; print('  FAIL  ' + m)
+    for l in detail.strip().splitlines()[-6:]: print('        ' + l[:160])
+ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]|[\x00-\x08\x0b\x0c\x0e-\x1f]')
+clean = lambda s: ANSI.sub('', s).replace('\r', '')
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.update(TERM='xterm-256color'); os.execvp('zsh', ['zsh', '-i'])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 160, 0, 0))
+def read(until=None, idle=1.2, limit=25):
+    out, end, last = '', time.time() + limit, time.time()
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.2)
+        if r:
+            try: out += os.read(fd, 65536).decode('utf-8', 'replace')
+            except OSError: break
+            last = time.time()
+            if until and re.search(until, clean(out)): break
+        elif not until and time.time() - last > idle: break
+    return clean(out)
+n = 0
+def run(cmd, limit=25):
+    """types a command, returns (its output, its exit status)"""
+    global n; n += 1
+    os.write(fd, (cmd + f'; echo __D{n}__:$?\n').encode())
+    out = read(rf'__D{n}__:\d+', limit=limit)
+    m = re.search(rf'__D{n}__:(\d+)', out)
+    return out, (int(m.group(1)) if m else -1)
+ERR = re.compile(r'command not found|parse error|no such file|not found|defining function based on alias|can\'t|cannot|unknown option|invalid value', re.I)
+
+out, rc = run('true', limit=40)
+start = out.split('true; echo')[0]
+if rc != 0: bad('the shell does not come up', out)
+elif ERR.search(start): bad('errors while the shell starts', start)
+else: ok('the shell starts without errors')
+
+names = 'up dots l ll ls s bul ara al c vi sourcezsh'
+if not TOOLS:       # with fzf al opens a picker
+    out, rc = run('al sourcezsh | head -3')
+    if 'sourcezsh' not in out.split('\n', 1)[-1]: bad('without fzf: al finds nothing', out)
+out, rc = run('whence -w ' + names)
+missing = [w for w in names.split() if re.search(rf'^{w}: none', out, re.M)]
+bad('not defined: ' + ' '.join(missing), out) if missing or rc else ok('everyday commands are defined')
+
+for c in ('ls /etc', 'l /etc', 'll /etc', 'ls', 'll -d /etc /usr'):      # an argument must not be eaten by an option
+    out, rc = run(c + ' >/dev/null')
+    bad(f'"{c}" fails', out) if rc or ERR.search(out.split('__D')[-2] if out.count('__D') > 1 else '') else ok(f'"{c}"')
+
+# a shell that still has aliases from an older zshrc sources the new one
+out, rc = run("alias bul='find . -name' ara='grep -rn' up=x s=ssh dots=x al=x; source ~/.config/zsh/.zshrc >/dev/null")
+body = out.split('\n', 1)[-1]
+if rc or ERR.search(body): bad('sourcing the zshrc again over old aliases', body)
+else:
+    out, _ = run('whence -w up dots s')
+    bad('functions are still aliases after sourcing again', out) if 'alias' in out.split('\n', 1)[-1] else ok('zshrc can be sourced again over old aliases')
+
+out, _ = run('whence -v _ssh_hosts')
+bad("zsh's own _ssh_hosts is shadowed", out) if 'zshrc' in out else ok("zsh's own ssh completion is untouched")
+
+# tab after ssh: only the hosts that match, from the config and the files it includes, and the line stays
+def tab(line):
+    read(idle=0.6, limit=3)
+    os.write(fd, line.encode() + b'\t'); out = read(idle=1.5, limit=8); os.write(fd, b'\x15'); read(idle=0.5, limit=3)
+    return out
+for cmd in ('ssh', 's', 'scp x'):
+    out = tab(cmd + ' bvt')
+    found = [h for h in ('bvt1', 'bvt2', 'bvt3') if h in out]
+    if len(found) < 3: bad(f'tab after "{cmd} bvt": only {found}', out)
+    elif 'baska' in out or len(out) > 700: bad(f'tab after "{cmd} bvt" lists too much', out)
+    else: ok(f'tab after "{cmd} bvt" lists bvt1 bvt2 bvt3')
+
+if TOOLS:
+    out, _ = run("bindkey '^R'; bindkey '^T'")
+    ok('Ctrl-R and Ctrl-T belong to fzf') if 'fzf-history-widget' in out and 'fzf-file-widget' in out else bad('Ctrl-R / Ctrl-T are not bound to fzf', out)
+    out, _ = run('whence -w bul ara al')
+    bad('bul / ara / al are not the fzf functions', out) if 'alias' in out.split('\n', 1)[-1] else ok('bul, ara, al are functions')
+    run('cd ~/proje/derin/klasor; cd ~')
+    out, rc = run('cd klasor && pwd')
+    ok('cd jumps to a directory visited before') if '/proje/derin/klasor' in out.split('\n', 1)[-1] else bad('cd does not jump (zoxide)', out)
+    out, rc = run('cd /etc && pwd && cd ~')
+    bad('plain cd is broken', out) if rc else ok('plain cd still works')
+else:
+    out, rc = run('whence -w bul ara; cd /etc && cd ~')
+    bad('without the tools: bul / ara / cd', out) if rc or 'none' in out.split('\n', 1)[-1] else ok('without the tools: bul, ara, cd fall back')
+    out, rc = run('s 2>&1 | head -1')        # no picker: plain ssh prints its usage, the shell survives
+    ok('without fzf: s is plain ssh') if 'usage' in out.lower() else bad('without fzf: s', out)
+
+out, rc = run('ai 2>&1 </dev/null | head -3; true')
+bad('ai does not start', out) if 'Traceback' in out or 'not found' in out else ok('ai starts')
+out, rc = run('dots status')
+bad('dots status', out) if rc or ERR.search(out.split('\n', 1)[-1]) else ok('dots status')
+os.write(fd, b'exit\n')
+sys.exit(fail)
+PY
+    exit $fail
+fi
+
+# ============================================================== here
+cd "$D" || exit 1
+echo "syntax"
+git ls-files -co --exclude-standard | while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$f" in
+        *.zsh|zshenv|zsh/.zshrc|zsh/.zprofile) kind=zsh ;;
+        *.py) kind=python ;;
+        *) case "$(head -c 60 "$f" 2>/dev/null | head -1)" in
+               '#!'*zsh*) kind=zsh ;; '#!'*bash*) kind=bash ;; '#!'*python*) kind=python ;; '#!'*sh*) kind=sh ;; *) continue ;;
+           esac ;;
+    esac
+    case $kind in
+        python) command -v python3 >/dev/null || continue
+                python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f" 2>/dev/null || echo "$f" ;;
+        *)      command -v $kind >/dev/null || continue
+                $kind -n "$f" 2>/dev/null || echo "$f" ;;
+    esac
+done > /tmp/dots-test.$$ 2>&1
+if [ -s /tmp/dots-test.$$ ]; then bad "syntax errors in: $(tr '\n' ' ' < /tmp/dots-test.$$)"; else ok "every script parses"; fi
+
+echo "secrets (this repo is public)"
+# written in pieces so that this file does not match itself
+P='glpat''-[A-Za-z0-9_-]{16}|gh[pos]''_[A-Za-z0-9]{30}|github''_pat_|AIza''[0-9A-Za-z_-]{30}|sk-''ant-|xox[bap]''-[0-9A-Za-z-]{10}|AKIA''[0-9A-Z]{16}'
+P="$P|BEGIN [A-Z ]*PRIVATE"' KEY|[a-z][a-z0-9+.-]*://[^/ :@"'"'"'$<>{}]+:[^@ /"'"'"'$<>{}]{4,}@[A-Za-z0-9]'
+git ls-files -co --exclude-standard -z | xargs -0 grep -nIE -e "$P" 2>/dev/null | cut -c1-140 > /tmp/dots-test.$$
+if [ -s /tmp/dots-test.$$ ]; then bad "something that looks like a secret:"; sed 's/^/        /' /tmp/dots-test.$$; else ok "nothing that looks like a key, a token or a password in a url"; fi
+rm -f /tmp/dots-test.$$
+
+if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+    echo "containers: docker is not here, skipped (the full test runs where docker is)"
+else
+    for v in with without; do
+        [ $v = with ] && { pk="eza fzf zoxide fd-find ripgrep bat"; t=1; } || { pk=""; t=0; }
+        echo "Debian, $v the optional tools"
+        docker build -q -t dotfiles-test:$v --build-arg PK="$pk" - >/dev/null <<'EOF' || { bad "could not build the test image"; continue; }
+FROM debian:13
+ARG PK=""
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends zsh git curl ca-certificates python3 openssh-client $PK >/dev/null && rm -rf /var/lib/apt/lists/*
+# the newest eza, from its own repository: its options change between versions (Debian ships an older one)
+RUN if [ -n "$PK" ]; then apt-get update -qq && apt-get install -y -qq --no-install-recommends gnupg >/dev/null \
+    && mkdir -p /etc/apt/keyrings && curl -fsSL https://raw.githubusercontent.com/eza-community/eza/main/deb.asc | gpg --dearmor -o /etc/apt/keyrings/gierens.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/gierens.gpg] http://deb.gierens.de stable main" > /etc/apt/sources.list.d/gierens.list \
+    && apt-get update -qq && apt-get install -y -qq eza >/dev/null && rm -rf /var/lib/apt/lists/*; fi
+RUN for p in zsh-users/zsh-autosuggestions zsh-users/zsh-syntax-highlighting hlissner/zsh-autopair; do git clone -q --depth 1 https://github.com/$p /opt/plugins/${p##*/} || exit 1; done
+RUN useradd -m u
+USER u
+EOF
+        docker run --rm --network none -e TOOLS=$t -v "$D":/src:ro dotfiles-test:$v sh /src/test inside || fail=1
+    done
+fi
+[ $fail = 0 ] && echo "all good" || echo "FAILED"
+exit $fail
