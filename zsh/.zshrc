@@ -331,26 +331,27 @@ _dots_pull() {      # _dots_pull <repo> <name>: quiet when there is nothing new
     fi
     [[ $before == "$($g -C $1 rev-parse HEAD)" ]] || print "$2: updated (new terminals pick it up)"
 }
-_dots_bw() {        # a password-protected Bitwarden export into the private repo, once a month (dots bw: now)
+_dots_bw() {        # a password-protected Bitwarden export into the private repo, once a week (dots bw: now)
+    local bw=${(%):-%B%F{blue}Bitwarden%f%b}     # blue: this is not the sudo password
     local out=$k/backup/bitwarden.json skip=${XDG_CACHE_HOME:-$HOME/.cache}/dots-bw-skip
     [[ -d $k/backup && -z "$($g -C $k status --porcelain -- backup/bitwarden.json)" ]] || return 0
     local t=$($g -C $k log -1 --format=%ct -- backup/bitwarden.json 2>/dev/null)
     local days=$(( (EPOCHSECONDS - ${t:-0}) / 86400 ))
     if [[ -z $1 ]]; then
-        (( days > 30 )) || return 0
+        (( days >= 7 )) || return 0
         if (( ! $+commands[bw] )) || [[ ! -t 0 ]]; then
-            (( days > 60 )) && print "keys: the Bitwarden export is $days days old (run 'up' on a machine that has bw)"
+            (( days > 21 )) && print "keys: the $bw export is $days days old (run 'up' on a machine that has bw)"
             return 0
         fi
         [[ "$(<$skip)" == "$(date +%F)" ]] 2>/dev/null && return 0
     fi
     (( $+commands[bw] )) || { print "keys: bw is not installed here"; return 1 }
     if [[ "$(bw status 2>/dev/null)" == *unauthenticated* ]]; then
-        print "keys: no Bitwarden export from here, bw is not logged in (bw login)"
+        print "keys: no $bw export from here, bw is not logged in (bw login)"
         return 1
     fi
     local pw session
-    read -rs "pw?Bitwarden master password, for the monthly export (Enter: not today): "; print
+    read -rs "pw?$bw master password, for the weekly export (Enter: not today): "; print
     if [[ -z $pw ]]; then mkdir -p ${skip:h} && date +%F > $skip; return 1; fi
     session=$(BW_PW=$pw bw unlock --passwordenv BW_PW --raw 2>/dev/null)
     [[ -n $session ]] || { print "keys: wrong password or no connection, no export"; return 1 }
@@ -359,9 +360,9 @@ _dots_bw() {        # a password-protected Bitwarden export into the private rep
     BW_SESSION=$session bw export --format encrypted_json --password "$pw" --output $out.new >/dev/null 2>&1
     bw lock >/dev/null 2>&1
     if grep -q '"passwordProtected": *true' $out.new 2>/dev/null; then
-        mv $out.new $out && print "keys: new Bitwarden export"
+        mv $out.new $out && print "keys: new $bw export"
     else
-        rm -f $out.new; print "keys: the Bitwarden export failed, the old one is kept"; return 1
+        rm -f $out.new; print "keys: the $bw export failed, the old one is kept"; return 1
     fi
 }
 _dots_bookmarks() { # the Brave bookmarks of this Mac, into the private repo
