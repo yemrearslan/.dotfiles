@@ -221,6 +221,7 @@ fi
 # dots diff       the waiting changes of ~/.dotfiles
 # dots push [msg] commit and push ~/.dotfiles
 # `up` runs `dots sync` first, so this happens without thinking about it.
+zmodload zsh/datetime
 dots() {
     local d=$HOME/.dotfiles k=$HOME/.keys
     local -x GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5"
@@ -237,6 +238,9 @@ dots() {
             elif [[ -n "$($g -C $k log --oneline '@{u}..' 2>/dev/null)" ]]; then
                 $g -C $k push -q 2>/dev/null && print "keys: pushed" || print "keys: push failed"
             fi
+            local t=$($g -C $k log -1 --format=%ct -- backup/bitwarden.json 2>/dev/null)
+            [[ -n $t ]] && (( (EPOCHSECONDS - t) / 86400 > 60 )) \
+                && print "keys: the Bitwarden export is $(( (EPOCHSECONDS - t) / 86400 )) days old (save a new one over ~/.keys/backup/bitwarden.json)"
         fi
         dots status ;;
     status)
