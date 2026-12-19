@@ -175,9 +175,9 @@ if (( ${+aliases[l]} )); then unalias l; fi
 if (( ${+aliases[ls]} )); then unalias ls; fi
 if (( ${+aliases[ll]} )); then unalias ll; fi
 if (( $+commands[eza] )); then
-    function l(){ eza --icons "$@" }
-    function ls(){ eza --icons "$@" }
-    function ll(){ eza -lahg --icons "$@" }
+    function l(){ eza --icons=auto "$@" }
+    function ls(){ eza --icons=auto "$@" }
+    function ll(){ eza -lahg --icons=auto "$@" }
 else                            # a machine without eza still lists
     function l(){ command ls --color=auto "$@" }
     function ls(){ command ls --color=auto "$@" }
