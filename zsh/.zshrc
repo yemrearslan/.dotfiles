@@ -121,20 +121,22 @@ else
     alias ara="grep -rn"
 fi
 
-_ssh_hosts() {
+_dots_ssh_hosts() {
     cat ~/.ssh/config ~/.ssh/other/*.conf(N) 2>/dev/null \
         | awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?]/) print $i }' | sort -u
 }
 s() {
     local -a cmd=(ssh); (( $+commands[kitty] )) && cmd=(kitty +kitten ssh)
     if (( $# == 0 && $+commands[fzf] )); then
-        local h; h=$(_ssh_hosts | fzf --prompt 'ssh > ') || return
+        local h; h=$(_dots_ssh_hosts | fzf --prompt 'ssh > ') || return
         print -s -- "s $h"          # into the history, as if it was typed
         set -- $h
     fi
     $cmd "$@"
 }
 compdef s=ssh
+# tab after ssh / scp / rsync / s offers the hosts of ~/.ssh/config and the files it includes
+zstyle -e ':completion:*:(ssh|scp|sftp|rsync|s):*' hosts 'reply=($(_dots_ssh_hosts))'
 
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh --cmd cd)"
 
