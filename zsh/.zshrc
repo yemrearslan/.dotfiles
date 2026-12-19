@@ -343,7 +343,7 @@ _dots_bw() {        # a password-protected Bitwarden export into the private rep
     fi
     (( $+commands[bw] )) || { print "keys: bw is not installed here"; return 1 }
     if [[ "$(bw status 2>/dev/null)" == *unauthenticated* ]]; then
-        print "keys: the Bitwarden export is $days days old; log in once on this machine (bw login)"
+        print "keys: no Bitwarden export from here, bw is not logged in (bw login)"
         return 1
     fi
     local pw session
