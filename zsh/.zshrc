@@ -180,6 +180,7 @@ if (( $+commands[eza] )); then
     function ll(){ eza -lahg --icons "$@" }
 else                            # a machine without eza still lists
     function l(){ command ls --color=auto "$@" }
+    function ls(){ command ls --color=auto "$@" }
     function ll(){ command ls -lah --color=auto "$@" }
 fi
 
