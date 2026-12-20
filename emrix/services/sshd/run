@@ -9,7 +9,13 @@ mkdir -p "$K" && chmod 700 "$K"
 for t in ed25519 ecdsa rsa; do
   [ -f "$K/ssh_host_${t}_key" ] || ssh-keygen -q -t "$t" -N '' -f "$K/ssh_host_${t}_key"
 done
-exec /usr/bin/sshd -D -e -p 2222 -f /etc/ssh/sshd_config \
-  -o UsePAM=no -o PidFile=none \
+set -- -e -f /etc/ssh/sshd_config -o UsePAM=no -o PidFile=none \
   -o HostKey="$K/ssh_host_ed25519_key" -o HostKey="$K/ssh_host_ecdsa_key" -o HostKey="$K/ssh_host_rsa_key" \
   -o 'ForceCommand if [ -z "$SSH_ORIGINAL_COMMAND" ]; then exec emrix enter; else exec emrix enter -- "$SHELL" -c "$SSH_ORIGINAL_COMMAND"; fi'
+# emrix accepts the connections and takes the wake lock before sshd starts: a sleeping
+# device is awake only for a moment after a packet, and a login stalled when it fell
+# asleep again half way. An emrix without `listen`: sshd listens itself, as before.
+if emrix listen --check 2>/dev/null; then
+  exec emrix listen 2222 -- /usr/bin/sshd -i -o SetEnv=EMRIX_SSH_WAKE=1 "$@"
+fi
+exec /usr/bin/sshd -D -p 2222 "$@"
