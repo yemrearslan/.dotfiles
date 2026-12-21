@@ -383,21 +383,28 @@ _dots_bw() {        # a password-protected Bitwarden export into the private rep
     BW_SESSION=$session bw export --format encrypted_json --password "$pw" --output $out.new >/dev/null 2>&1
     bw lock >/dev/null 2>&1
     if grep -q '"passwordProtected": *true' $out.new 2>/dev/null; then
-        mv $out.new $out && print "keys: new $bw export"
+        command mv -f $out.new $out && print "keys: new $bw export"
     else
         rm -f $out.new; print "keys: the $bw export failed, the old one is kept"; return 1
     fi
 }
-_dots_bookmarks() { # the Brave bookmarks of this Mac, into the private repo
+_dots_bookmarks() { # the Brave bookmarks of this Mac, into the private repo; asks once a month, Enter: yes
     local src="$HOME/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks"
-    [[ -f $src && -d $k/backup ]] || return
-    local out=$k/backup/bookmarks-${HOST%%.*}.json
+    [[ -f $src && -d $k/backup && -t 0 ]] || return 0
+    local out=$k/backup/bookmarks-${HOST%%.*}.json asked=${XDG_CACHE_HOME:-$HOME/.cache}/dots-bookmarks-asked t a
+    [[ -f $asked ]] && t=$(<$asked)
+    (( EPOCHSECONDS - ${t:-0} >= 30 * 86400 )) || return 0
+    # the mv/cp aliases have -i: "command" and -f, or they ask "overwrite?" with no as the default
     if (( $+commands[jq] )); then       # without the fields that change on every click
         jq 'del(.checksum) | walk(if type == "object" then del(.date_last_used) else . end)' "$src" > $out.new 2>/dev/null \
-            && mv $out.new $out || rm -f $out.new
+            || { rm -f $out.new; return 0 }
     else
-        cmp -s "$src" $out || cp "$src" $out
+        command cp -f "$src" $out.new
     fi
+    mkdir -p ${asked:h} && print $EPOCHSECONDS > $asked
+    if cmp -s $out.new $out; then rm -f $out.new; return 0; fi
+    print -Pn "%F{208}back up the Brave bookmarks? [Y/n]%f "; read -r a
+    if [[ $a == [nNhH]* ]]; then rm -f $out.new; else command mv -f $out.new $out && print "keys: Brave bookmarks backed up"; fi
 }
 up() { dots sync; (( $+functions[_up] )) && _up "$@" }
 

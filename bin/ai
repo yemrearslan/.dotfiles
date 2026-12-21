@@ -149,11 +149,11 @@ def main():
             print(textwrap.fill(line, width) if line.strip() else "")
     if command and sys.stdin.isatty() and TTY:
         try:
-            reply = input(f"\n{DIM}run it? [y/N]{RESET} ").strip().lower()
+            reply = input(f"\n{DIM}run it? [Y/n]{RESET} ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print()
             return
-        if reply in ("y", "yes", "e", "evet"):
+        if reply in ("", "y", "yes", "e", "evet"):
             sys.exit(subprocess.call(command, shell=True, executable=os.environ.get("SHELL") or None))
 
 

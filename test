@@ -179,6 +179,12 @@ git ls-files -co --exclude-standard -z | xargs -0 grep -nIE -e "$P" 2>/dev/null 
 if [ -s /tmp/dots-test.$$ ]; then bad "something that looks like a secret:"; sed 's/^/        /' /tmp/dots-test.$$; else ok "nothing that looks like a key, a token or a password in a url"; fi
 rm -f /tmp/dots-test.$$
 
+echo "dots functions"
+# mv and cp are aliased to -i: in the sync functions a bare mv asked "overwrite? (y/n [n])" on every up
+sed -n '/-- dotfiles and keys in sync/,/-- private and local/p' zsh/.zshrc | grep -E '(^|[;&|({ ])(mv|cp) ' | grep -vE 'command (mv|cp) ' > /tmp/dots-test.$$
+if [ -s /tmp/dots-test.$$ ]; then bad "a bare mv / cp in the dots functions (it asks, the alias has -i):"; sed 's/^/        /' /tmp/dots-test.$$; else ok "the dots functions do not run into the mv -i / cp -i aliases"; fi
+rm -f /tmp/dots-test.$$
+
 if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
     echo "containers: docker is not here, skipped (the full test runs where docker is)"
 else
