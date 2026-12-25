@@ -193,8 +193,16 @@ alias wget="wget --hsts-file ~/.config/wget/wget-hsts"
 # kitten HEIC/HEIF açamıyor: önce geçici JPEG'e çevrilir (Mac: sips, Linux: heif-convert)
 unalias icat 2>/dev/null
 function icat {
-    local a tmp out n=0 ret
-    local -a args
+    local a tmp out n=0 ret=0
+    local -a args cmd
+    if (( $+commands[kitten] )); then
+        cmd=(kitten icat)
+    elif (( $+commands[kitty] )); then
+        cmd=(kitty +kitten icat)
+    else
+        print -u2 "icat: kitten kurulu değil (tek dosya: github.com/kovidgoyal/kitty/releases)"
+        return 127
+    fi
     for a in "$@"; do
         if [[ "${a:l}" == *.(heic|heif) && -f "$a" ]]; then
             [[ -n "$tmp" ]] || tmp=$(mktemp -d) || return 1
@@ -203,13 +211,19 @@ function icat {
                 sips -s format jpeg "${a:a}" --out "$out" &>/dev/null
             elif (( $+commands[heif-convert] )); then
                 heif-convert "${a:a}" "$out" &>/dev/null
+            else
+                print -u2 "icat: $a için heif-convert gerekli (Debian/Ubuntu: libheif-examples, Arch: libheif)"
+                ret=1
+                continue
             fi
             [[ -s "$out" ]] && a="$out"
         fi
         args+=("$a")
     done
-    kitty +kitten icat "${args[@]}"
-    ret=$?
+    # yalnızca çevrilemeyen HEIC verildiyse kitten'ı dosyasız çağırma
+    if (( ! ret || $#args )); then
+        "${cmd[@]}" "${args[@]}" || ret=$?
+    fi
     [[ -n "$tmp" ]] && rm -rf -- "$tmp"
     return $ret
 }
