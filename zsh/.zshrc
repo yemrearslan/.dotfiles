@@ -190,7 +190,29 @@ alias rd='rm -r'
 alias mkdir='mkdir -p'
 alias grep="grep --color='auto'"
 alias wget="wget --hsts-file ~/.config/wget/wget-hsts"
-alias icat="kitty +kitten icat"
+# kitten HEIC/HEIF açamıyor: önce geçici JPEG'e çevrilir (Mac: sips, Linux: heif-convert)
+unalias icat 2>/dev/null
+function icat {
+    local a tmp out n=0 ret
+    local -a args
+    for a in "$@"; do
+        if [[ "${a:l}" == *.(heic|heif) && -f "$a" ]]; then
+            [[ -n "$tmp" ]] || tmp=$(mktemp -d) || return 1
+            out="$tmp/$((++n)).jpg"
+            if (( $+commands[sips] )); then
+                sips -s format jpeg "${a:a}" --out "$out" &>/dev/null
+            elif (( $+commands[heif-convert] )); then
+                heif-convert "${a:a}" "$out" &>/dev/null
+            fi
+            [[ -s "$out" ]] && a="$out"
+        fi
+        args+=("$a")
+    done
+    kitty +kitten icat "${args[@]}"
+    ret=$?
+    [[ -n "$tmp" ]] && rm -rf -- "$tmp"
+    return $ret
+}
 alias syze="du -hs *"
 alias c="clear && l"
 alias rsync="rsync -avAXESlHh --no-compress --info=progress2"
