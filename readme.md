@@ -1,6 +1,6 @@
 # dotfiles
 
-zsh, kitty, helix, tmux, termux and emrix setup.
+zsh, kitty, helix, tmux, mux, termux and emrix setup.
 
 ## On a new machine
 

@@ -1,0 +1,7 @@
+# mux (terminal multiplexer). Linked to ~/.config/mux/ayar.toml; saved layouts stay on the machine.
+# `mux --cubuk` shows the bar styles. A saved change applies to open sessions at once.
+
+onek = "0e"                 # Ctrl-n
+
+# cubuk_stil = "kapsul"     # kapsul (needs a Nerd Font) | duz | yazi
+# cubuk_sag = "{yesil}{yer} | {sari}{gun} {tarih} | {beyaz}{saat} | {amber}{kalin}{onek}"

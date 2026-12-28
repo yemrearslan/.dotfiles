@@ -61,6 +61,7 @@ link zsh/.zprofile        "$C/zsh/.zprofile"
 link helix/config.toml    "$C/helix/config.toml"
 link helix/languages.toml "$C/helix/languages.toml"
 link tmux                 "$C/tmux"
+link mux/ayar.toml        "$C/mux/ayar.toml"
 [ -e "$C/kitty" ] && [ ! -L "$C/kitty" ] || link kitty "$C/kitty"    # a kitty directory of the machine's own stays
 if [ -d /system/bin ]; then                                           # Android: termux, emrix
     link termux     "$HOME/.termux"
