@@ -448,5 +448,5 @@ up() { dots sync; (( $+functions[_up] )) && _up "$@" }
 zsh_add_file "$HOME/.keys/preferences.zsh"
 zsh_add_file "$HOME/.shell.zsh"
 
-# on the phone (emrix) its own fetch, elsewhere fastfetch; not in a shell tdost shares (it pushed the code off the screen)
-if [ -n "$TDOST" ]; then :; elif [ -d /system/bin ] && command -v emrix >/dev/null; then emrix fetch; elif (( $+commands[fastfetch] )); then fastfetch; fi
+# on the phone (emrix) its own fetch, elsewhere fastfetch; not in a shell mux shares (it pushed the code off the screen)
+if [ -n "$MUX_PAYLASIM" ]; then :; elif [ -d /system/bin ] && command -v emrix >/dev/null; then emrix fetch; elif (( $+commands[fastfetch] )); then fastfetch; fi
