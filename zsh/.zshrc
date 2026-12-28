@@ -144,6 +144,7 @@ zstyle -e ':completion:*:(ssh|scp|sftp|rsync|s):*' hosts 'reply=($(_dots_ssh_hos
 
 # ---------------------------------------------------------------- prompt and plugins
 zsh_add_file "$DOTFILES/zsh/plugins/prompt.zsh"
+zsh_add_file "$DOTFILES/zsh/plugins/title.zsh"
 zsh_add_file "$DOTFILES/zsh/plugins/claude-accounts.zsh"
 zsh_add_plugin "zsh-users/zsh-autosuggestions"
 zsh_add_plugin "zsh-users/zsh-syntax-highlighting"
